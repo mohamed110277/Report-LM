@@ -1074,6 +1074,11 @@ async function loadTabJson(name,range){ try{ return await loadTabJsonp(name,rang
 // Google drops text/date cells that sit in a column of mostly numbers. A single-row request has no such conflict,
 // so the top rows (headers, dates, totals) are requested one by one and used to fill the gaps of the full tab.
 const TOP_ROWS=6;
+async function loadTabCsv(name){
+  const url='https://docs.google.com/spreadsheets/d/'+DRIVE_FILE_ID+'/gviz/tq?tqx=out:csv&headers=0&sheet='+encodeURIComponent(name)+'&_='+Date.now();
+  const res=await fetch(url,{cache:'no-store',credentials:'omit'}); if(!res.ok) throw new Error('HTTP '+res.status);
+  return csvDates(parseCSV(await res.text())).map(r=>r.map(v=>{ if(typeof v!=='string') return v; const t=v.trim(); return /^-?[\d,]+(\.\d+)?$/.test(t)?Number(t.replace(/,/g,'')):v; }));
+}
 async function loadTab(name){
   const full=await loadTabJson(name);
   const tops=await Promise.allSettled(Array.from({length:TOP_ROWS},(_,i)=>loadTabJson(name,'A'+(i+1)+':AZ'+(i+1))));
@@ -1081,24 +1086,19 @@ async function loadTab(name){
   tops.forEach((t,i)=>{
     if(t.status!=='fulfilled'||!t.value[0]) return;
     const fix=t.value[0]; const row=rows[i]||(rows[i]=[]);
-    for(let j=0;j<fix.length;j++){ if(fix[j]!=null && fix[j]!=='') row[j]=fix[j]; }  // single-row value is always the true one (full-tab value may be null or a date turned into a number)
+    for(let j=0;j<fix.length;j++){ if(fix[j]!=null && fix[j]!=='') row[j]=fix[j]; }
   });
-  // columns that hold dates going down (e.g. Total Bosta): Google can return a new row's date as empty or as a number in the full-tab read,
-  // so read that column on its own (one column = one type, always correct) and fill it in
-  const L='ABCDEFGHIJKLMNOPQRSTUVWXYZ', width=Math.max(0,...rows.map(r=>r.length));
-  for(let c=0;c<Math.min(width,26);c++){
-    const dates=rows.filter((r,i)=>i>=0&&isDate(r[c])).length; if(dates<2) continue;
-    try{ const col=await loadTabJson(name,L[c]+'1:'+L[c]+'1000');
-      // Google may drop the header cell in a one-column read, which shifts the rows: line the column up with the dates already known
-      let off=0,best=-1; for(let k=-3;k<=3;k++){ let s=0; col.forEach((cr,i)=>{ const v=cr&&cr[0], r=rows[i+k]; if(isDate(v)&&r&&r[c]===v) s++; }); if(s>best){ best=s; off=k; } }
-      if(best>0) col.forEach((cr,i)=>{ const v=cr&&cr[0]; if(!isDate(v)||i+off<0) return; const row=rows[i+off]||(rows[i+off]=[]); row[c]=v; });
-    }catch(e){}
-    const SER=n=>{ const d=new Date(Date.UTC(1899,11,30)+n*864e5); return d.getUTCFullYear()+'-'+String(d.getUTCMonth()+1).padStart(2,'0')+'-'+String(d.getUTCDate()).padStart(2,'0'); };
-    rows.forEach(r=>{ if(typeof r[c]==='number'&&r[c]>40000&&r[c]<60000&&Number.isInteger(r[c])) r[c]=SER(r[c]); });
-  }
+  // The JSON read can lose cells (a new date, or a whole new last row). The CSV read returns every cell exactly as shown in the sheet,
+  // so use it to fill anything the JSON read left empty or turned into a plain number in a date column.
+  try{
+    const csv=await loadTabCsv(name);
+    const dateCol=c=>rows.filter(r=>isDate(r[c])).length>=2||csv.filter(r=>isDate(r[c])).length>=2;
+    csv.forEach((cr,i)=>{ const row=rows[i]||(rows[i]=[]);
+      cr.forEach((v,j)=>{ if(v==null||v==='') return; const cur=row[j];
+        if(cur==null||cur===''||(isDate(v)&&!isDate(cur)&&dateCol(j))) row[j]=v; }); });
+  }catch(e){ console.warn('CSV read failed for "'+name+'":',e); }
   return csvDates(rows.map(r=>{ r=Array.from(r,v=>v===undefined?null:v); while(r.length&&r[r.length-1]==null) r.pop(); return r; }));
-}
-function loadTabJsonp(name,range){
+}function loadTabJsonp(name,range){
   return new Promise((resolve,reject)=>{
     const cb='__gv'+Date.now()+Math.floor(Math.random()*1e6), s=document.createElement('script'); let done=false,timer=null;
     const cleanup=()=>{ done=true; clearTimeout(timer); try{ delete window[cb]; }catch(e){ window[cb]=undefined; } s.remove(); };
