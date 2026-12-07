@@ -1089,7 +1089,9 @@ async function loadTab(name){
   for(let c=0;c<Math.min(width,26);c++){
     const dates=rows.filter((r,i)=>i>=0&&isDate(r[c])).length; if(dates<2) continue;
     try{ const col=await loadTabJson(name,L[c]+'1:'+L[c]+'1000');
-      col.forEach((cr,i)=>{ const v=cr&&cr[0]; if(v==null||v==='') return; const row=rows[i]||(rows[i]=[]); if(isDate(v)||row[c]==null||typeof row[c]==='number') row[c]=v; });
+      // Google may drop the header cell in a one-column read, which shifts the rows: line the column up with the dates already known
+      let off=0,best=-1; for(let k=-3;k<=3;k++){ let s=0; col.forEach((cr,i)=>{ const v=cr&&cr[0], r=rows[i+k]; if(isDate(v)&&r&&r[c]===v) s++; }); if(s>best){ best=s; off=k; } }
+      if(best>0) col.forEach((cr,i)=>{ const v=cr&&cr[0]; if(!isDate(v)||i+off<0) return; const row=rows[i+off]||(rows[i+off]=[]); row[c]=v; });
     }catch(e){}
     const SER=n=>{ const d=new Date(Date.UTC(1899,11,30)+n*864e5); return d.getUTCFullYear()+'-'+String(d.getUTCMonth()+1).padStart(2,'0')+'-'+String(d.getUTCDate()).padStart(2,'0'); };
     rows.forEach(r=>{ if(typeof r[c]==='number'&&r[c]>40000&&r[c]<60000&&Number.isInteger(r[c])) r[c]=SER(r[c]); });
