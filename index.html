@@ -1000,7 +1000,7 @@ function acceptWorkbook(wb,partial){
 
 function xlsxToWorkbook(data,type){
   if(typeof XLSX==='undefined') throw new Error('spreadsheet reader did not load');
-  const book=XLSX.read(data,{type:type||'base64'}); const out={};
+  const book=XLSX.read(data,{type:type||'base64',cellNF:true}); const out={};
   book.SheetNames.forEach(name=>{
     const ws=book.Sheets[name]; if(!ws['!ref']){ out[name]=[]; return; }
     const rg=XLSX.utils.decode_range(ws['!ref']); const rows=[];
