@@ -1082,7 +1082,13 @@ async function loadTabCsv(name){
 async function loadTab(name){
   const full=await loadTabJson(name);
   const tops=await Promise.allSettled(Array.from({length:TOP_ROWS},(_,i)=>loadTabJson(name,'A'+(i+1)+':AZ'+(i+1))));
-  const rows=full.map(r=>r.slice());
+  // Google sometimes treats the first row(s) as a header and leaves them out of a whole-tab read, which shifts every row up.
+  // Line the whole-tab read up with the single-row reads (those are always in the right place) before merging.
+  const topRows=tops.map(t=>t.status==='fulfilled'&&t.value[0]?t.value[0]:null);
+  const same=(a,b)=>{ if(!a||!b) return 0; let m=0; for(let j=0;j<Math.min(a.length,b.length);j++){ const x=a[j],y=b[j]; if(x!=null&&y!=null&&x!==''&&String(x)===String(y)) m++; } return m; };
+  const shiftOf=data=>{ let off=0,best=-1; for(let k=0;k<=3;k++){ let sc=0; topRows.forEach((tr,i)=>{ if(i-k>=0) sc+=same(tr,data[i-k]); }); if(sc>best){ best=sc; off=k; } } return off; };
+  const align=data=>{ const k=shiftOf(data); return k? Array.from({length:k},()=>[]).concat(data) : data; };
+  const rows=align(full).map(r=>r.slice());
   tops.forEach((t,i)=>{
     if(t.status!=='fulfilled'||!t.value[0]) return;
     const fix=t.value[0]; const row=rows[i]||(rows[i]=[]);
@@ -1091,7 +1097,7 @@ async function loadTab(name){
   // The JSON read can lose cells (a new date, or a whole new last row). The CSV read returns every cell exactly as shown in the sheet,
   // so use it to fill anything the JSON read left empty or turned into a plain number in a date column.
   try{
-    const csv=await loadTabCsv(name);
+    const csv=align(await loadTabCsv(name));
     const dateCol=c=>rows.filter(r=>isDate(r[c])).length>=2||csv.filter(r=>isDate(r[c])).length>=2;
     csv.forEach((cr,i)=>{ const row=rows[i]||(rows[i]=[]);
       cr.forEach((v,j)=>{ if(v==null||v==='') return; const cur=row[j];
