@@ -1145,7 +1145,10 @@ async function loadWeb(){
     if(ok===names.length && validWorkbook(wb)){ lastSrc='sheet (direct)'; acceptWorkbook(wb,'live'); return; }
     if(ok===names.length) es.push('direct read returned incomplete cells');
     // 2) the published link as xlsx: exact cell values for every tab (Google may delay a few minutes)
-    try{ const x=await loadPubXlsx(); if(validWorkbook(x)){ lastSrc='published link'; acceptWorkbook(x,'published link (may lag a few minutes)'); return; } es.push('published xlsx incomplete'); }
+    try{ const x=await loadPubXlsx(); if(validWorkbook(x)){
+        // the published copy can lag behind the sheet: keep every tab that the direct read got right (fresher), use the published copy only for the rest
+        let fresh=0; PAGES.forEach((p,i)=>{ const rows=wb[p.sheet]; if(!rows) return; try{ PARSERS[p.key](rows); const k=findSheet(x,p,i)?Object.keys(x).find(n=>x[n]===findSheet(x,p,i)):p.sheet; x[k||p.sheet]=rows; fresh++; }catch(e){} });
+        lastSrc=fresh?'sheet (direct) + published link':'published link'; acceptWorkbook(x,fresh?fresh+' tabs live, rest from published link':'published link (may lag a few minutes)'); return; } es.push('published xlsx incomplete'); }
     catch(e){ es.push(String(e&&e.message||e)); }
     if(ok){
       // keep only the tabs that are readable; never overwrite good data with a broken tab
